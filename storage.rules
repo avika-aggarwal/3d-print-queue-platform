@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isUniversityUser() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('.*@utexas\\.edu$');
+    }
+
+    function isAdmin() {
+      return request.auth != null && request.auth.token.role in ['ta', 'admin'];
+    }
+
+    function isValid3DFile(filename) {
+      return filename.matches('.*\\.(stl|STL|3mf|3MF|obj|OBJ|gcode|GCODE)$');
+    }
+
+    // Large 3D file uploads scoped to owner UID: uploads/{uid}/{jobId}/{filename}
+    match /uploads/{userId}/{jobId}/{filename} {
+      allow read: if isUniversityUser() && (request.auth.uid == userId || isAdmin());
+      allow write: if isUniversityUser()
+        && request.auth.uid == userId
+        && isValid3DFile(filename)
+        && request.resource.size > 0
+        && request.resource.size < 250 * 1024 * 1024; // 250 MB cap
+      allow delete: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+    }
+  }
+}
