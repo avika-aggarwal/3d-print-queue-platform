@@ -1,80 +1,50 @@
 # 3D-Print Scheduling & Queue Platform
 
-A real-time web platform built with **JavaScript**, **Cloud Firestore**, **Cloud Storage for Firebase**, and **Google Cloud Functions** to schedule campus 3D-print jobs, track live queue status, and automatically resolve booking conflicts.
+A real-time web platform built with **JavaScript**, **Cloud Firestore**, **Cloud Storage for Firebase**, and **Google Cloud Functions (2nd gen)** to schedule campus 3D-print jobs, track live queue status, and automatically resolve booking conflicts.
 
-> **Scope note:** This is a software scheduling and queue coordination platform—it does not connect directly to printer hardware or internal university IT/SSO systems.
+> **Live Interactive Demo (Demo Mode):**  
+> [https://avika-aggarwal.github.io/3d-print-queue-platform/](https://avika-aggarwal.github.io/3d-print-queue-platform/)
 
-## Features
+## Why a Demo Mode?
 
-- **University-scoped accounts (`@utexas.edu`):** Client-side and server-side email domain checks restrict access to campus accounts. Passwords are handled exclusively by **Firebase Authentication** and are never stored in Firestore or this repository.
-- **Role-based access control:** New accounts default to the `student` role. Privileged actions (`ta` / `admin`) require Firebase Auth custom claims set only via the Admin SDK (`setUserRole` Cloud Function).
-- **Large 3D file management:** Resumable uploads for `.stl`, `.3mf`, `.obj`, and `.gcode` files (up to 250 MB) stored in Cloud Storage for Firebase (`uploads/{uid}/{jobId}/{filename}`), with automated 30-day cleanup for finished/cancelled jobs.
-- **Real-time queue updates:** Live `onSnapshot` listeners push printer status, queue ordering, and job state changes across connected clients immediately.
-- **Automated conflict resolution:**
-  - `createBooking` (callable Cloud Function) uses a **Firestore Transaction** to prevent simultaneous double-bookings and automatically shifts overlapping requests to the next open slot (+15 min cooldown buffer).
-  - `onPrinterStatusChanged` (Firestore trigger) automatically reassigns affected bookings to a compatible backup printer whenever a printer enters `maintenance` or `offline`.
-  - `auditLogs` records every automatic conflict resolution for TA/admin visibility.
-- **Built-in Demo Mode:** Runs out of the box with seeded sample printers and jobs so reviewers can test the full workflow (including conflict auto-shifting and printer failover) without needing live cloud credentials.
+The production deployment is connected to a live Firebase backend restricted to `@utexas.edu` accounts, with **250 MB** file upload rules and server-side Cloud Functions. To protect student privacy, prevent spam on the live queue, and keep cloud usage secure, production credentials (`.env`) are intentionally excluded from this repository.
 
-## Architecture & Encapsulation
+Instead, the live link and default local setup run in **Demo Mode** (`VITE_DEMO_MODE=true`), which runs 100% in browser memory using seeded sample data (`src/data/demoSeed.js`). All actions mirror the real backend behavior and reset on refresh.
+
+## How to Explore the Demo
+
+1. Open the [Live Demo](https://avika-aggarwal.github.io/3d-print-queue-platform/).
+2. **Student View:** Click **Sign In** using the pre-filled demo credentials (`alex.rivera@utexas.edu` / `demo1234`, or any `@utexas.edu` email).
+   - **Upload a file:** Submit any `.stl`, `.3mf`, `.obj`, or `.gcode` file to see chunked upload progress and queue insertion.
+   - **Schedule & auto-resolve conflicts:** Pick a queued job and request an overlapping slot on a busy printer—the booking service automatically shifts it to the next open slot with a **15-minute cooldown buffer**.
+   - **My Prints (History):** Switch to the **My Prints** tab to view only your own past uploads (including completed and cancelled jobs).
+3. **Lab TA / Admin View:** Sign out and click **Sign in as Lab TA (Admin View)**.
+   - Change a printer's status to **`maintenance`** or **`offline`** to trigger automatic failover reassignment and inspect the **Automated Conflict Resolution Log**.
+
+*(Note: This is a software scheduling and queue coordination platform—it does not connect directly to physical printer hardware or internal university SSO.)*
+
+## Architecture & Key Features
+
+- **Encapsulated Layers:** Pure business logic lives in `src/domain/` (zero Firebase imports, unit-tested with `node --test`). Backend adapters live in `src/services/` so the UI never queries Firestore paths directly.
+- **University-Scoped Auth & Security:** Passwords are managed exclusively by **Firebase Authentication** (never stored in Firestore or Git). New accounts default to the `student` role; `ta`/`admin` access requires Firebase Auth custom claims (`setUserRole` Cloud Function).
+- **Real-Time Queue:** `src/services/queueService.js` subscribes to live Firestore updates via `onSnapshot` with proper unsubscribe cleanup.
+- **Large File Management:** Resumable uploads (`.stl`, `.3mf`, `.obj`, `.gcode`, up to 250 MB) stored at `uploads/{uid}/{jobId}/{filename}` with automated 30-day retention cleanup.
+- **Automated Conflict Resolution (Cloud Functions, Node 22):**
+  - `createBooking` / `cancelBooking`: Firestore **Transactions** prevent simultaneous double-bookings and auto-shift overlapping slots.
+  - `onFileFinalized`: Transitions jobs from `uploading` → `queued` once Cloud Storage confirms the upload.
+  - `onPrinterStatusChanged`: Auto-reassigns affected bookings to a compatible backup printer on downtime.
+  - `cleanupExpiredFiles`: Daily scheduled cleanup for old completed/cancelled print files.
+  - `setUserRole`: Admin-only callable to assign `student`, `ta`, or `admin` custom claims.
 
 ```text
 ├── src/
 │   ├── config/          # Environment loader & lazy Firebase SDK init
-│   ├── domain/          # Pure JS business logic (zero Firebase imports)
-│   │   ├── booking.js   # Overlap checks, buffer math, next-slot finder
-│   │   ├── fileRules.js # @utexas.edu check, file extensions & size limits
-│   │   └── status.js    # Queue state machine & role helpers
-│   ├── services/        # Encapsulated adapters (real Firebase + Demo Mode)
-│   │   ├── authService.js
-│   │   ├── queueService.js
-│   │   ├── bookingService.js
-│   │   └── storageService.js
+│   ├── domain/          # Pure JS logic (booking math, file rules, status machine)
+│   ├── services/        # Firebase & Demo Mode adapters (auth, queue, booking, storage)
 │   ├── data/            # Seeded sample data for Demo Mode
-│   └── ui/              # Modular DOM renderer & event controller
-├── functions/src/       # Google Cloud Functions (2nd gen, Node 20)
-│   ├── bookings.js      # Transactional createBooking & cancelBooking
-│   ├── triggers.js      # onFileFinalized & onPrinterStatusChanged failover
-│   ├── cleanup.js       # Daily scheduled Storage retention cleanup
-│   ├── conflictResolver.js
-│   └── index.js         # Exports & admin-only setUserRole
-├── tests/
-│   └── domain.test.js   # Unit tests (Node built-in test runner)
-├── firestore.rules      # Security rules (domain + custom claims)
-├── firestore.indexes.json
-├── storage.rules        # File extension, ownership & 250 MB cap
+│   └── ui/              # Dashboard UI & My Prints privacy view
+├── functions/src/       # Google Cloud Functions (2nd gen, Node 22)
+├── tests/domain.test.js # Unit tests for overlap math, email gate & file rules
+├── firestore.rules      # Security rules (@utexas.edu + role separation)
+├── storage.rules        # Upload ownership, file type & 250 MB cap
 └── firebase.json        # Hosting, Functions & Emulator Suite config
-```
-
-## Quick Start (Demo Mode)
-
-No Firebase account or API keys are required to run locally:
-
-```bash
-npm install
-npm test
-npm run dev
-```
-
-Open the local URL printed by Vite. You can sign in with any `@utexas.edu` email (demo mode keeps everything in memory and never saves passwords) or click **Sign in as Lab TA (Admin View)** to test marking a printer as `maintenance` and watching its scheduled job auto-reassign.
-
-## Connecting Live Firebase (Production)
-
-1. Create a Firebase project and enable **Authentication** (Email/Password), **Cloud Firestore**, **Cloud Storage**, and **Cloud Functions (2nd gen)**.
-   - Note: Cloud Functions and Cloud Storage require the **Blaze** pay-as-you-go plan, which still includes generous no-cost monthly/daily quotas. Set a Google Cloud **budget alert** (e.g., \$1 / \$5 / \$10) immediately after enabling billing.
-2. Copy `.env.example` to `.env`, set `VITE_DEMO_MODE=false`, and fill in your Firebase web app config values.
-3. Install Cloud Functions dependencies:
-   ```bash
-   cd functions && npm install && cd ..
-   ```
-4. Deploy rules, indexes, functions, and hosting:
-   ```bash
-   firebase deploy
-   ```
-5. To grant yourself `admin` privileges (for printer management and audit logs), assign a custom claim `{ role: "admin" }` via a trusted local Admin SDK script—never commit your service account JSON key.
-
-## Security Notes
-
-- Never commit `.env` files, service account JSON keys, or real student data.
-- Firebase web config values identify your project on the client; real data protection is enforced by `firestore.rules`, `storage.rules`, and server-side checks in `functions/`.
-- `bookings` and `auditLogs` have `allow write: if false;` in `firestore.rules` so clients cannot bypass conflict checks.
