@@ -153,8 +153,8 @@ export function mountApp(root) {
             <td><span class="badge badge-${escapeHtml(j.status)}">${escapeHtml(statusLabel(j.status))}</span></td>
             <td>
               <div class="row">
-                ${admin && j.status === 'scheduled' ? `<button class="btn-secondary btn-sm btn-status" data-job-id="${escapeHtml(j.id)}" data-status="printing">Start</button>` : ''}
-                ${admin && j.status === 'printing' ? `<button class="btn-secondary btn-sm btn-status" data-job-id="${escapeHtml(j.id)}" data-status="completed">Done</button>` : ''}
+                ${(j.userId === currentUser.uid || admin) && j.status === 'scheduled' ? `<button class="btn-secondary btn-sm btn-status" data-job-id="${escapeHtml(j.id)}" data-status="printing">Start</button>` : ''}
+                ${(j.userId === currentUser.uid || admin) && j.status === 'printing' ? `<button class="btn-primary btn-sm btn-status" data-job-id="${escapeHtml(j.id)}" data-status="completed">Done</button>` : ''}
                 ${canCancel ? `<button class="btn-danger btn-sm btn-cancel" data-job-id="${escapeHtml(j.id)}">Cancel</button>` : ''}
               </div>
             </td>
@@ -170,6 +170,14 @@ export function mountApp(root) {
 
     const activeJobs = queueState.jobs.filter((j) =>
       ['uploading', 'queued', 'scheduled', 'printing'].includes(j.status)
+    );
+
+    const overdueJobs = queueState.jobs.filter(
+      (j) =>
+        (j.userId === currentUser.uid || admin) &&
+        j.status === 'printing' &&
+        j.booking?.endTimeMs &&
+        Date.now() >= j.booking.endTimeMs
     );
 
     // Privacy: students see ONLY their own uploaded print history; admins see all history.
@@ -200,6 +208,16 @@ export function mountApp(root) {
 
       <main class="container">
         ${banner ? `<div class="alert alert-${banner.type}">${escapeHtml(banner.text)}</div>` : ''}
+        ${overdueJobs
+          .map(
+            (j) => `
+       <div class="alert alert-info row" style="justify-content: space-between;">
+         <span><strong>Time's up:</strong> "${escapeHtml(j.title)}" has passed its estimated finish time. Is it done?</span>
+         <button type="button" class="btn-primary btn-sm btn-status" data-job-id="${escapeHtml(j.id)}" data-status="completed">Mark Done</button>
+       </div>
+     `
+       )
+       .join('')}
 
         <section class="card">
           <h2>Printers</h2>
