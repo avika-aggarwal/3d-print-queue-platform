@@ -137,3 +137,50 @@ exports.onPrinterStatusChanged = onDocumentUpdated('printers/{printerId}', async
     await batch.commit();
   }
 });
+
+/**
+ * Firestore Trigger: onJobStatusChanged
+ * Automatically sets a printer's status to 'printing' when a job starts,
+ * and back to 'online' when it finishes/cancels (unless in maintenance/offline).
+ */
+exports.onJobStatusChanged = onDocumentUpdated('jobs/{jobId}', async (event) => {
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+
+  if (before.status === after.status) return;
+  const printerId = after.printerId || before.printerId;
+  if (!printerId) return;
+
+  const db = getFirestore();
+  const printerRef = db.collection('printers').doc(printerId);
+  const printerSnap = await printerRef.get();
+  if (!printerSnap.exists) return;
+
+  const printer = printerSnap.data();
+  if (['maintenance', 'offline'].includes(printer.status)) return;
+
+  if (after.status === 'printing') {
+    await printerRef.update({
+      status: 'printing',
+      currentJobId: event.params.jobId,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return;
+  }
+
+  if (['completed', 'cancelled', 'failed'].includes(after.status)) {
+    const stillPrintingSnap = await db.collection('jobs')
+      .where('printerId', '==', printerId)
+      .where('status', '==', 'printing')
+      .limit(1)
+      .get();
+
+    if (stillPrintingSnap.empty) {
+      await printerRef.update({
+        status: 'online',
+        currentJobId: null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+  }
+});

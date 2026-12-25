@@ -6,7 +6,7 @@ const { getFirestore } = require('firebase-admin/firestore');
 initializeApp();
 
 const { createBooking, cancelBooking } = require('./bookings');
-const { onFileFinalized, onPrinterStatusChanged } = require('./triggers');
+const { onFileFinalized, onPrinterStatusChanged, onJobStatusChanged } = require('./triggers');
 const { cleanupExpiredFiles } = require('./cleanup');
 
 /**
@@ -30,6 +30,7 @@ module.exports = {
   cancelBooking,
   onFileFinalized,
   onPrinterStatusChanged,
+  onJobStatusChanged,
   cleanupExpiredFiles,
   setUserRole,
 };
