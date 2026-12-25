@@ -50,7 +50,7 @@ service cloud.firestore {
         && request.resource.data.status in ['uploading', 'queued'];
       allow update: if (
           isOwner(resource.data.userId)
-          && request.resource.data.status == 'cancelled'
+          && request.resource.data.status in ['printing', 'completed', 'cancelled']
           && request.resource.data.userId == resource.data.userId
         ) || isAdmin();
       allow delete: if isAdmin();
